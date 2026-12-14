@@ -189,6 +189,16 @@ def _login_error(title: str, message, count: bool = True) -> Response:
     )
 
 
+def _clear_sign_in() -> None:
+    """Drop anything a half-finished sign-in left in the signed cookie.
+
+    The failure redirects do not clear the session themselves, and a
+    client that does not follow them keeps the cookie it was sent.
+    """
+    for key in ("username", "token", "expires"):
+        session.pop(key, None)
+
+
 def _parse_admin_names(value) -> list:
     """Normalise an allow-list (list or comma/newline separated text)."""
     if isinstance(value, str):
@@ -308,31 +318,37 @@ def login() -> Response:
         else:
             session["url"] = _strip_trailing_slash(request.form.get("url", ""))
 
-        session["username"] = request.form["username"]
+        # The username stays out of the session until every check below
+        # has passed. A failed sign-in must not leave an identity in the
+        # signed cookie, because the client can ignore the failure redirect
+        # and keep the cookie it was sent.
+        username = request.form["username"]
         # Honor a token-fetch failure: get_token() returns a redirect
         # when the token endpoint is unreachable or answers with a
         # non-Jamf body. Ignoring it let login proceed on a failed fetch.
-        token_error = get_token(session["username"], request.form["password"])
+        token_error = get_token(username, request.form["password"])
         if token_error:
+            _clear_sign_in()
             _log_failed_login(request.form.get("username", ""))
             return token_error
         logthis.info(
-            f"[{session.get('url')}] Attempting login for: "
-            f"{session.get('username')}"
+            f"[{session.get('url')}] Attempting login for: {username}"
         )
 
         error = _validate_credentials()
         if error:
+            _clear_sign_in()
             return error
 
         error = _verify_jamf_access()
         if error:
+            _clear_sign_in()
             return error
 
-        if not _admin_allowed(server_json, session["username"]):
+        if not _admin_allowed(server_json, username):
             logthis.warning(
                 f"[{session.get('url')}] Refusing login for "
-                f"{str(escape(session['username']))}: not in allowed_admins."
+                f"{str(escape(username))}: not in allowed_admins."
             )
             invalidate_token()
             retry = {
@@ -349,9 +365,10 @@ def login() -> Response:
                 )
             )
 
+        # Every check has passed: only now does the session identify the user.
+        session["username"] = username
         logthis.info(
-            f"[{session.get('url')}] Logging In: "
-            + str(escape(session["username"]))
+            f"[{session.get('url')}] Logging In: " + str(escape(username))
         )
 
         session.permanent = True

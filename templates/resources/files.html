@@ -44,6 +44,7 @@
             Files directory: <span class="files-directory-path">{{ files_repo }}/</span>
         </p>
         <form class="form-section" action="#" method="post" enctype="multipart/form-data">
+{{ csrf_field() }}
             <div class="mb-3">
                 <input type="file" name="upload" class="form-control"
                        formenctype="multipart/form-data" id="file-upload"/>

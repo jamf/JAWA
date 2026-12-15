@@ -54,6 +54,7 @@
                        target="_blank">Jamf Routines</a> is a Jamf-hosted alternative.
                 </p>
                 <form method="post" action="/setup" enctype="multipart/form-data">
+{{ csrf_field() }}
 
                     <div class="mb-3">
                         <label for="jawa-address" class="form-label">JAWA server address</label>
@@ -95,6 +96,15 @@
                     </div>
 
                     <div class="mb-3">
+                        <label for="current-password" class="form-label">Your Jamf Pro password</label>
+                        <input id="current-password" type="password" class="form-control" name="current_password"
+                               autocomplete="current-password">
+                        <div class="form-text">
+                            Required only when you change the Jamf Pro server or the alternate server.
+                        </div>
+                    </div>
+
+                    <div class="mb-3">
                         <label for="session-timeout" class="form-label">Session timeout</label>
                         <select id="session-timeout" name="session_timeout_minutes" class="form-select">
                             <option value="15" {% if session_timeout == 15 %}selected{% endif %}>15 minutes (default)</option>
@@ -114,8 +124,7 @@
                         </div>
                         {% if not allowed_admins %}
                         <div class="alert alert-warning mt-2" role="alert">
-                            The list is empty, so any Jamf Pro account that can sign in has full
-                            access to JAWA, including uploading and running scripts.
+                            The list is empty. Nobody can sign in until it lists at least one account.
                         </div>
                         {% endif %}
                     </div>

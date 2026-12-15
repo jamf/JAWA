@@ -43,7 +43,11 @@ from bin.data_store import (
     save_all_crons,
     retire_script,
 )
-from views._type_handlers.base import AutomationError, AutomationHandler
+from views._type_handlers.base import (
+    AutomationError,
+    AutomationHandler,
+    validate_webhook_name,
+)
 
 logthis = logger.setup_child_logger("jawa", "cron_handler")
 
@@ -209,8 +213,7 @@ class CronHandler(AutomationHandler):
 
         if not cron_name:
             raise AutomationError("Error", "Automation name is required.")
-        if " " in cron_name:
-            raise AutomationError("Error", "Single-string name only.")
+        validate_webhook_name(cron_name)
 
         # Save script
         script_file = files.get("script")

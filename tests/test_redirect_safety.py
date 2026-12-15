@@ -97,16 +97,16 @@ def test_name_route_normal_value_redirects(client, path, param, prefix):
 
 
 @pytest.mark.parametrize("payload", OFF_SITE_PAYLOADS)
-def test_webhook_delete_rejects_off_site(client, jawa_env, payload):
-    resp = client.get(
+def test_webhook_delete_rejects_off_site(logged_in_client, jawa_env, payload):
+    resp = logged_in_client.get(
         "/webhooks/delete", query_string={"target_webhook": payload}
     )
     _assert_local_redirect(resp, "/automations")
 
 
-def test_webhook_delete_normal_value_redirects(client, jawa_env):
+def test_webhook_delete_normal_value_redirects(logged_in_client, jawa_env):
     jawa_env.add_webhook({"name": "myhook", "tag": "custom"})
-    resp = client.get(
+    resp = logged_in_client.get(
         "/webhooks/delete", query_string={"target_webhook": "myhook"}
     )
     _assert_local_redirect(resp, "/automations/custom/")
@@ -148,3 +148,10 @@ def test_workflows_rest_normal_value_redirects(client):
     resp = client.get("/workflows/device-naming/script")
     assert resp.status_code == 301
     assert resp.headers["Location"].endswith("/templates/device-naming/script")
+
+
+def test_webhook_delete_redirect_needs_a_session(client, jawa_env):
+    jawa_env.add_webhook({"name": "myhook", "tag": "jamfpro"})
+    resp = client.get("/webhooks/delete", query_string={"target_webhook": "myhook"})
+    assert "jamfpro" not in resp.headers["Location"]
+    assert "/logout" in resp.headers["Location"]

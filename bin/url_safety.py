@@ -39,6 +39,10 @@ This module has no third-party imports, so it is safe to import from
 ``app.py`` and any blueprint without creating an import cycle.
 """
 
+import ipaddress
+import socket
+from urllib.parse import urlsplit
+
 
 def safe_path_segment(value: str) -> str:
     """Sanitize a user value that will be interpolated as a *single*
@@ -55,3 +59,29 @@ def safe_path_segment(value: str) -> str:
     if not value:
         return ""
     return value.replace("/", "").replace("\\", "")
+
+
+def _resolve(host: str, port: int) -> list:
+    return [info[4][0] for info in socket.getaddrinfo(host, port)]
+
+
+def is_public_https_url(url: str) -> bool:
+    """True for an https URL whose host resolves only to public addresses.
+
+    Used for outbound URLs an admin types in, so the server cannot be
+    pointed at loopback, link-local (cloud metadata) or private hosts.
+    The check runs at send time too; a host that re-resolves to a private
+    address after saving is still refused.
+    """
+    try:
+        parts = urlsplit(url)
+        if parts.scheme != "https" or not parts.hostname:
+            return False
+        addresses = _resolve(parts.hostname, parts.port or 443)
+    except (OSError, UnicodeError, ValueError):
+        return False
+    if not addresses:
+        return False
+    return all(
+        ipaddress.ip_address(addr.split("%")[0]).is_global for addr in addresses
+    )

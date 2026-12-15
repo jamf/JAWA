@@ -16,6 +16,7 @@ import requests
 
 from bin import data_store
 from bin import logger
+from bin import url_safety
 
 logthis = logger.setup_child_logger("jawa", "failure_alert")
 
@@ -49,9 +50,17 @@ def post(url: str, text: str, log: Optional[logging.Logger] = None) -> None:
     URL, and the URL is a credential.
     """
     log = log or logthis
+    if not url_safety.is_public_https_url(url):
+        log.warning(
+            "Failure alert not sent: the URL must be https to a public host."
+        )
+        return
     try:
         resp = requests.post(
-            url, json={"text": text}, timeout=POST_TIMEOUT_SECONDS
+            url,
+            json={"text": text},
+            timeout=POST_TIMEOUT_SECONDS,
+            allow_redirects=False,
         )
         if resp.status_code >= 400:
             log.warning(

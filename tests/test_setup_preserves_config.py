@@ -13,6 +13,7 @@ FORM = {
     "jss-lock": "https://jamf.example.com",
     "alternate": "",
     "session_timeout_minutes": "15",
+    "current_password": "hunter2",
 }
 
 
@@ -21,7 +22,7 @@ def test_setup_save_keeps_keys_the_form_does_not_post(
 ):
     cfg = json.loads(jawa_env.server_file.read_text())
     cfg["brand"] = {"org_name": "Example Org"}
-    cfg["allowed_admins"] = ["admin"]
+    cfg["allowed_admins"] = ["admin", "pytest-admin"]
     cfg["failure_alert_url"] = "https://hooks.example.com/alert"
     jawa_env.server_file.write_text(json.dumps(cfg))
 
@@ -29,7 +30,7 @@ def test_setup_save_keeps_keys_the_form_does_not_post(
 
     saved = json.loads(jawa_env.server_file.read_text())
     assert saved["brand"] == {"org_name": "Example Org"}
-    assert saved["allowed_admins"] == ["admin"]
+    assert saved["allowed_admins"] == ["admin", "pytest-admin"]
     assert saved["failure_alert_url"] == "https://hooks.example.com/alert"
     assert saved["jawa_address"] == "https://jawa.example.com"
     assert saved["jps_url"] == "https://jamf.example.com"

@@ -117,6 +117,7 @@
 <div class="form-page-container">
     <form method="POST" action="/automations/{{ auto_type }}/{{ automation_name }}/edit"
           class="form-card" enctype="multipart/form-data">
+{{ csrf_field() }}
         <h1>Edit {{ handler.display_name }}
             {% if auto_type == 'cron' %}Job
             {%- elif auto_type == 'tap' %}Service

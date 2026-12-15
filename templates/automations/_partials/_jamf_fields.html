@@ -50,4 +50,4 @@
 
 {{ description_field(webhook_info[0].description if webhook_info else '') }}
 {{ script_upload("new_file", required=not edit_mode) }}
-{{ jamf_auth_fields(webhook_info) }}
+{{ jamf_auth_fields(webhook_info, default_api_key=generated_api_key, allow_none=false) }}

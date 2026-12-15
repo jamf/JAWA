@@ -20,6 +20,7 @@
 
     <div class="form-section mt-4">
         <form method="post" action="/templates/{{ workflow.slug }}/enable">
+{{ csrf_field() }}
             <div class="mb-3">
                 <label for="webhook-name" class="form-label" style="font-weight: 500;">{% if workflow.trigger_type == 'tap' %}Service Name{% elif workflow.trigger_type == 'cron' %}Automation Name{% else %}Webhook Name{% endif %}</label>
                 <input type="text" name="webhook_name" id="webhook-name" class="form-control"

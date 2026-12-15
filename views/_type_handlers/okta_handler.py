@@ -35,7 +35,11 @@ import requests
 
 from bin import logger
 from bin.data_store import get_jawa_address, save_script, retire_script
-from views._type_handlers.base import AutomationError, AutomationHandler
+from views._type_handlers.base import (
+    AutomationError,
+    AutomationHandler,
+    validate_webhook_name,
+)
 
 logthis = logger.setup_child_logger("jawa", "okta_handler")
 
@@ -71,8 +75,7 @@ class OktaHandler(AutomationHandler):
 
         if not okta_name:
             raise AutomationError("Error", "Webhook name is required.")
-        if " " in okta_name:
-            raise AutomationError("Error", "Single-string name only.")
+        validate_webhook_name(okta_name)
 
         server_address = get_jawa_address()
         if not server_address:

@@ -224,6 +224,7 @@
             <a href="/log/download" class="btn btn-hero-primary">Download Log</a>
             <a href="{{ url_for('resources_view.files') }}" class="btn btn-hero-secondary">Files</a>
             <form method="POST" action="{{ url_for('log_view.toggle_debug') }}" style="display: inline;">
+{{ csrf_field() }}
                 <button type="submit" class="btn btn-hero-debug {% if debug_enabled %}btn-debug-active{% endif %}">
                     {% if debug_enabled %}
                     <span class="debug-indicator">●</span> DEBUG ON

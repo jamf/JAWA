@@ -284,7 +284,7 @@ readme() {
 |  \`--'  |  /  _____  \  \    /\    / /  _____  \  
  \______/  /__/     \__\  \__/  \__/ /__/     \__\  
 
-                        v4.0.0
+                        v4.0.2
 
 
 Welcome to the Jamf Automation and Webhook Assistant, we hope it provides the solution you are looking for.
@@ -828,8 +828,13 @@ if [ -d "$currentDir/jawabackup-$timenow" ]; then
   if [ -z "$jawaAddress" ]; then
     read -r -p "JAWA address that Jamf Pro will call (for example https://jawa.example.com):  " jawaAddress
   fi
+  # The console refuses every sign-in until at least one admin is listed.
+  jawaAdmins="${JAWA_ADMINS:-$(pinnedValue allowed_admins | tr -d "[]' ")}"
+  while [ -z "$jawaAdmins" ]; do
+    read -r -p "Jamf Pro account(s) allowed to sign in to JAWA, comma separated:  " jawaAdmins
+  done
   /bin/mkdir -p "$installDir/jawa/data"
-  JAWA_SERVER_JSON="$installDir/jawa/data/server.json" JAWA_PIN_URL="$jamfUrl" JAWA_PIN_ADDRESS="$jawaAddress" \
+  JAWA_SERVER_JSON="$installDir/jawa/data/server.json" JAWA_PIN_URL="$jamfUrl" JAWA_PIN_ADDRESS="$jawaAddress" JAWA_PIN_ADMINS="$jawaAdmins" \
     "$installDir/jawa/venv/bin/python" - <<'PYEOF' >>/var/log/jawaInstall.log 2>&1
 import json, os
 path = os.environ["JAWA_SERVER_JSON"]
@@ -841,6 +846,12 @@ except (OSError, ValueError):
 config["jps_url"] = os.environ["JAWA_PIN_URL"].rstrip("/")
 if os.environ["JAWA_PIN_ADDRESS"]:
     config["jawa_address"] = os.environ["JAWA_PIN_ADDRESS"].rstrip("/")
+if not config.get("allowed_admins"):
+    config["allowed_admins"] = [
+        name.strip()
+        for name in os.environ["JAWA_PIN_ADMINS"].split(",")
+        if name.strip()
+    ]
 with open(path, "w") as handle:
     json.dump(config, handle)
 PYEOF
@@ -1259,6 +1270,10 @@ restoreBackup() {
         # (template scripts, catalog, event schemas, wallrender). Put this
         # release's tracked copies back; untracked operator state stays.
         git -C "$installDir/jawa" checkout -- data >>/var/log/jawaInstall.log 2>&1
+        # A new session signing key on every upgrade: cookies signed by the
+        # old release stop working, so a session obtained through a bug that
+        # release had does not outlive the fix.
+        /bin/rm -f "$installDir/jawa/data/.secret_key" >>/var/log/jawaInstall.log 2>&1
         if [ -e "$currentDir/jawabackup-$timenow/jawa_icon.png" ]; then
           /bin/cp "$currentDir/jawabackup-$timenow/jawa_icon.png" "$installDir/jawa/static/img/jawa_icon.png" >>/var/log/jawaInstall.log 2>&1
         fi

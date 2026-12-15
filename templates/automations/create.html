@@ -80,6 +80,7 @@
 <div class="form-page-container">
     <form method="POST" action="/automations/{{ auto_type }}/new"
           class="form-card" enctype="multipart/form-data">
+{{ csrf_field() }}
         <h1>New {{ handler.display_name }}
             {% if auto_type == 'cron' %}Job
             {%- elif auto_type == 'tap' %}Service

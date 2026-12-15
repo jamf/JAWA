@@ -1543,7 +1543,10 @@ if ! tput clear >/dev/null 2>&1; then
 fi
 
 # JAWA 4 cannot migrate a v2 install (webhook.service + /etc/webhook.conf).
-if [ -e /etc/webhook.conf ] || [ -d /usr/local/jawa/webapp ]; then
+# The v3 migration copies the v2 files and leaves them in place, so they only
+# mean v2 when no v3+ jawa.service exists.
+if { [ -e /etc/webhook.conf ] || [ -d /usr/local/jawa/webapp ]; } \
+  && [ ! -e /etc/systemd/system/jawa.service ]; then
   /bin/echo "This host has JAWA v2. Upgrade it to JAWA 3.1.1 first, then run this installer."
   exit 1
 fi

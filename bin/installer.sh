@@ -828,8 +828,23 @@ if [ -d "$currentDir/jawabackup-$timenow" ]; then
   if [ -z "$jawaAddress" ]; then
     read -r -p "JAWA address that Jamf Pro will call (for example https://jawa.example.com):  " jawaAddress
   fi
+  # jawactl is root-owned and outside the app tree, so the jawa account
+  # can never change a program that root runs.
+  /usr/bin/install -o root -g root -m 0755 "$installDir/jawa/bin/jawactl" /usr/local/sbin/jawactl
   # The console refuses every sign-in until at least one admin is listed.
   jawaAdmins="${JAWA_ADMINS:-$(pinnedValue allowed_admins | tr -d "[]' ")}"
+  if [ -z "$jawaAdmins" ]; then
+    # Accounts that already saved automations have passed a real Jamf Pro
+    # sign-in, so offer them before asking for typed names.
+    knownAdmins=$(/usr/local/sbin/jawactl --dir "$installDir/jawa" admins suggest | paste -sd, -)
+    if [ -n "$knownAdmins" ]; then
+      read -r -p "Allow these accounts to sign in to JAWA: $knownAdmins? [Y/n]:  " yn
+      case $yn in
+        [Nn]*) ;;
+        *) jawaAdmins="$knownAdmins" ;;
+      esac
+    fi
+  fi
   while [ -z "$jawaAdmins" ]; do
     read -r -p "Jamf Pro account(s) allowed to sign in to JAWA, comma separated:  " jawaAdmins
   done

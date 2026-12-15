@@ -315,8 +315,8 @@ def login() -> Response:
             logthis.warning("Refusing a login: allowed_admins is empty.")
             return _login_error(
                 "Setup required",
-                "No admin accounts are allowed yet. Re-run the installer, "
-                "or add allowed_admins to data/server.json.",
+                "No admin accounts are allowed yet. On the server, run: "
+                "sudo jawactl admins add <Jamf Pro username>",
                 count=False,
             )
         if os.path.isfile(server_file):

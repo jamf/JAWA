@@ -1,0 +1,132 @@
+#!/usr/bin/python3
+"""jawactl: maintenance commands for a JAWA install, run as root.
+
+Installed root-owned outside the app tree and run with sudo, so nothing
+the jawa service account can modify is ever executed by root. It uses the
+standard library only and never imports JAWA code for the same reason.
+
+    sudo jawactl admins list
+    sudo jawactl admins add NAME [NAME ...]
+    sudo jawactl admins remove NAME [NAME ...]
+    sudo jawactl admins suggest
+"""
+
+import argparse
+import json
+import os
+import sys
+import tempfile
+
+DEFAULT_DIR = "/usr/local/jawa"
+
+
+def _read_json(path, default):
+    """Read a file in data/ without following a planted symlink."""
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+    except FileNotFoundError:
+        return default
+    except OSError as err:
+        sys.exit(f"jawactl: refusing to read {path}: {err.strerror}")
+    with os.fdopen(fd, encoding="utf-8") as handle:
+        try:
+            return json.load(handle)
+        except ValueError:
+            sys.exit(
+                f"jawactl: {path} is not valid JSON; fix it by hand first."
+            )
+
+
+def _write_server_json(path, config):
+    """Atomic write that keeps the file private and owned as before."""
+    folder = os.path.dirname(path)
+    try:
+        st = os.lstat(path)
+        owner = (st.st_uid, st.st_gid)
+    except FileNotFoundError:
+        st = os.stat(folder)
+        owner = (st.st_uid, st.st_gid)
+    fd, tmp = tempfile.mkstemp(dir=folder, prefix=".server.json.")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            os.fchmod(handle.fileno(), 0o600)
+            if os.geteuid() == 0:
+                os.fchown(handle.fileno(), *owner)
+            json.dump(config, handle, indent=4)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(tmp, path)
+    except BaseException:
+        os.unlink(tmp)
+        raise
+
+
+def _admins(config):
+    value = config.get("allowed_admins") or []
+    if isinstance(value, str):
+        value = value.replace(",", "\n").splitlines()
+    return [str(name).strip() for name in value if str(name).strip()]
+
+
+def _suggest(data_dir):
+    """Accounts that already signed in and saved an automation."""
+    names = []
+    for store in ("webhooks.json", "cron.json"):
+        entries = _read_json(os.path.join(data_dir, store), [])
+        for entry in entries if isinstance(entries, list) else []:
+            name = str((entry or {}).get("jawa_admin") or "").strip()
+            if name and name.lower() not in {n.lower() for n in names}:
+                names.append(name)
+    return names
+
+
+def admins(args):
+    data_dir = os.path.join(args.dir, "data")
+    path = os.path.join(data_dir, "server.json")
+    if args.action == "suggest":
+        print("\n".join(_suggest(data_dir)))
+        return 0
+    config = _read_json(path, {})
+    if not isinstance(config, dict):
+        sys.exit(f"jawactl: {path} does not hold a JSON object.")
+    current = _admins(config)
+    if args.action == "list":
+        print("\n".join(current) if current else "(none: nobody can sign in)")
+        return 0
+    lowered = {n.lower() for n in current}
+    if args.action == "add":
+        updated = current + [
+            n for n in dict.fromkeys(args.names) if n.lower() not in lowered
+        ]
+    else:
+        drop = {n.lower() for n in args.names}
+        updated = [n for n in current if n.lower() not in drop]
+        if not updated:
+            sys.exit("jawactl: refusing to remove the last allowed admin.")
+    config["allowed_admins"] = updated
+    _write_server_json(path, config)
+    print("\n".join(updated))
+    return 0
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(
+        prog="jawactl", description=__doc__.splitlines()[0]
+    )
+    parser.add_argument(
+        "--dir",
+        default=os.environ.get("JAWA_DIR", DEFAULT_DIR),
+        help=f"JAWA install folder (default {DEFAULT_DIR})",
+    )
+    sub = parser.add_subparsers(dest="command", required=True)
+    adm = sub.add_parser("admins", help="who may sign in to the console")
+    adm.add_argument("action", choices=["list", "add", "remove", "suggest"])
+    adm.add_argument("names", nargs="*")
+    args = parser.parse_args(argv)
+    if args.action in ("add", "remove") and not args.names:
+        parser.error(f"admins {args.action} needs at least one name")
+    return admins(args)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

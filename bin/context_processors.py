@@ -30,6 +30,7 @@ import hashlib
 import os
 
 from flask import Flask, session
+from bin.version import JAWA_VERSION
 
 
 def _compute_static_hash(static_folder: str) -> str:
@@ -76,6 +77,7 @@ def inject_common_vars() -> dict:
 
     return {
         "last_run_failed": last_run_failed,
+        "jawa_version": JAWA_VERSION,
         "username": session.get("username"),
         "session_url": session.get("url"),
         "session_timeout_seconds": minutes * 60,

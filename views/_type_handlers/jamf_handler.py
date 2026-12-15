@@ -43,13 +43,14 @@ from bin.data_store import (
     retire_script,
 )
 from bin.tokens import fresh_token
+from bin.version import JAWA_VERSION
 from views._type_handlers.base import (
     AutomationError,
     AutomationHandler,
     validate_webhook_name,
 )
 
-USER_AGENT_STRING = "JAWA%20v4.0.2"
+USER_AGENT_STRING = f"JAWA%20v{JAWA_VERSION}"
 
 XML = "application/xml"
 

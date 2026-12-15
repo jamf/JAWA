@@ -150,10 +150,12 @@ def test_alert_post_skips_private_host_and_redirects(monkeypatch, jawa_env):
     assert sent[0]["allow_redirects"] is False
 
 
-def test_user_agent_is_current_release():
+def test_footer_and_user_agent_share_one_version(client, jawa_env):
+    from bin.version import JAWA_VERSION
     from views._type_handlers.jamf_handler import USER_AGENT_STRING
 
-    assert USER_AGENT_STRING == "JAWA%20v4.0.2"
+    assert USER_AGENT_STRING == f"JAWA%20v{JAWA_VERSION}"
+    assert f"v{JAWA_VERSION}<br>" in client.get("/").data.decode()
 
 
 def _script():

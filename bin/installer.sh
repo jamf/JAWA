@@ -284,7 +284,7 @@ readme() {
 |  \`--'  |  /  _____  \  \    /\    / /  _____  \  
  \______/  /__/     \__\  \__/  \__/ /__/     \__\  
 
-                        v4.0.0
+                        v4.0.2
 
 
 Welcome to the Jamf Automation and Webhook Assistant, we hope it provides the solution you are looking for.
@@ -667,6 +667,21 @@ install() {
   echo -ne '[####                   ](20%) Checking for previously installed JAWA project... ' >>/var/log/jawaInstall.log 2>&1
   # check for install dir's existence
   if [ -d "$installDir/jawa" ]; then
+    # Fetch the new release before the old one is backed up and removed, so
+    # a failed clone (network, GitHub, a wrong branch) leaves the running
+    # install exactly as it was.
+    /bin/rm -rf "$installDir/jawa.new"
+    git clone --branch "$branch" "$repoUrl" "$installDir/jawa.new" >>/var/log/jawaInstall.log 2>&1 & spinner $! ""
+    preCloneStatus=$?
+    if [ "$preCloneStatus" -ne 0 ] || [ ! -d "$installDir/jawa.new/.git" ]; then
+      /bin/rm -rf "$installDir/jawa.new"
+      /usr/bin/clear
+      /bin/echo "Unable to clone the JAWA project (branch '$branch') from $repoUrl."
+      /bin/echo "Nothing was changed: the current JAWA is still installed and running."
+      /bin/echo "Check your network connection and that the branch exists, then see /var/log/jawaInstall.log for details."
+      /bin/echo "Unable to clone (branch '$branch') from $repoUrl before upgrading; existing install left untouched." >>/var/log/jawaInstall.log 2>&1
+      exit 2
+    fi
     #    echo -ne '[#####                  ](25%) Backing up previously installed JAWA project \r'
     /usr/bin/clear
     echo -ne '[#####                  ](25%) Backing up previously installed JAWA project... ' >>/var/log/jawaInstall.log 2>&1
@@ -727,8 +742,14 @@ install() {
   /bin/echo -ne '[############            ](60%) Cloning the JAWA project from GitHub... '
   /bin/echo '[############            ](60%) Cloning the JAWA project from GitHub... ' >>/var/log/jawaInstall.log 2>&1
 
-  git clone --branch "$branch" "$repoUrl" jawa >>/var/log/jawaInstall.log 2>&1 & spinner $! ""
-  cloneStatus=$?
+  if [ -d "$installDir/jawa.new/.git" ]; then
+    # An upgrade already cloned it, before the old install was removed.
+    /bin/mv "$installDir/jawa.new" "$installDir/jawa" >>/var/log/jawaInstall.log 2>&1
+    cloneStatus=$?
+  else
+    git clone --branch "$branch" "$repoUrl" jawa >>/var/log/jawaInstall.log 2>&1 & spinner $! ""
+    cloneStatus=$?
+  fi
   # spinner propagates the background job's exit code; also confirm the clone actually landed
   if [ "$cloneStatus" -ne 0 ] || [ ! -d "$installDir/jawa/.git" ]; then
     /usr/bin/clear
@@ -828,8 +849,31 @@ if [ -d "$currentDir/jawabackup-$timenow" ]; then
   if [ -z "$jawaAddress" ]; then
     read -r -p "JAWA address that Jamf Pro will call (for example https://jawa.example.com):  " jawaAddress
   fi
+  # jawactl is root-owned and outside the app tree, so the jawa account
+  # can never change a program that root runs.
+  /usr/bin/install -o root -g root -m 0755 "$installDir/jawa/bin/jawactl" /usr/sbin/jawactl
+  # The console refuses every sign-in until at least one admin is listed.
+  jawaAdmins="${JAWA_ADMINS:-$(pinnedValue allowed_admins | tr -d "[]' ")}"
+  if [ -z "$jawaAdmins" ]; then
+    # Names recorded on saved automations. Before 4.0.1 any typed username
+    # could save one, so they are offered for the operator to check, never
+    # accepted by default.
+    knownAdmins=$(/usr/sbin/jawactl --dir "$installDir/jawa" admins suggest | paste -sd, -)
+    if [ -n "$knownAdmins" ]; then
+      /bin/echo "These accounts have saved automations on this JAWA:"
+      /bin/echo "$knownAdmins" | tr ',' '\n' | sed 's/^/    /'
+      read -r -p "Check each name is a real Jamf Pro admin. Allow all of them? [y/N]:  " yn
+      case $yn in
+        [Yy]*) jawaAdmins="$knownAdmins" ;;
+        *) ;;
+      esac
+    fi
+  fi
+  while [ -z "$jawaAdmins" ]; do
+    read -r -p "Jamf Pro account(s) allowed to sign in to JAWA, comma separated:  " jawaAdmins
+  done
   /bin/mkdir -p "$installDir/jawa/data"
-  JAWA_SERVER_JSON="$installDir/jawa/data/server.json" JAWA_PIN_URL="$jamfUrl" JAWA_PIN_ADDRESS="$jawaAddress" \
+  JAWA_SERVER_JSON="$installDir/jawa/data/server.json" JAWA_PIN_URL="$jamfUrl" JAWA_PIN_ADDRESS="$jawaAddress" JAWA_PIN_ADMINS="$jawaAdmins" \
     "$installDir/jawa/venv/bin/python" - <<'PYEOF' >>/var/log/jawaInstall.log 2>&1
 import json, os
 path = os.environ["JAWA_SERVER_JSON"]
@@ -841,6 +885,12 @@ except (OSError, ValueError):
 config["jps_url"] = os.environ["JAWA_PIN_URL"].rstrip("/")
 if os.environ["JAWA_PIN_ADDRESS"]:
     config["jawa_address"] = os.environ["JAWA_PIN_ADDRESS"].rstrip("/")
+if not config.get("allowed_admins"):
+    config["allowed_admins"] = [
+        name.strip()
+        for name in os.environ["JAWA_PIN_ADMINS"].split(",")
+        if name.strip()
+    ]
 with open(path, "w") as handle:
     json.dump(config, handle)
 PYEOF
@@ -1259,6 +1309,10 @@ restoreBackup() {
         # (template scripts, catalog, event schemas, wallrender). Put this
         # release's tracked copies back; untracked operator state stays.
         git -C "$installDir/jawa" checkout -- data >>/var/log/jawaInstall.log 2>&1
+        # A new session signing key on every upgrade: cookies signed by the
+        # old release stop working, so a session obtained through a bug that
+        # release had does not outlive the fix.
+        /bin/rm -f "$installDir/jawa/data/.secret_key" >>/var/log/jawaInstall.log 2>&1
         if [ -e "$currentDir/jawabackup-$timenow/jawa_icon.png" ]; then
           /bin/cp "$currentDir/jawabackup-$timenow/jawa_icon.png" "$installDir/jawa/static/img/jawa_icon.png" >>/var/log/jawaInstall.log 2>&1
         fi

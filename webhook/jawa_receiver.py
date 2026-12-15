@@ -101,6 +101,13 @@ def load_json(file_path: str) -> Union[Dict[str, Any], List[Any]]:
         return json.load(fin)
 
 
+def _same(stored: Any, supplied: Any) -> bool:
+    """Constant-time compare, so a webhook secret cannot be timed out."""
+    return hmac.compare_digest(
+        str(stored).encode("utf-8"), str(supplied).encode("utf-8")
+    )
+
+
 def validate_webhook(
     webhook_name: str,
     webhook_user: str,
@@ -143,9 +150,15 @@ def validate_webhook(
                 # the documented open-webhook behavior, never a silent
                 # 401. Canonical shape is written by data_store; see
                 # template_view + custom_handler.
-                each_webhook.get("webhook_username", "null") != webhook_user
-                or each_webhook.get("webhook_password", "null") != webhook_pass
-                or each_webhook.get("api_key", "null") != webhook_apikey
+                not _same(
+                    each_webhook.get("webhook_username", "null"), webhook_user
+                )
+                or not _same(
+                    each_webhook.get("webhook_password", "null"), webhook_pass
+                )
+                or not _same(
+                    each_webhook.get("api_key", "null"), webhook_apikey
+                )
             ):
                 truth_test = False
             # Stop at the first name match. Without this, two entries

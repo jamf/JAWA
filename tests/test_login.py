@@ -756,15 +756,23 @@ def test_login_refuses_users_outside_allowed_admins(
     assert client.get("/dashboard").status_code == 200
 
 
-def test_empty_allowed_admins_keeps_open_login(client, jawa_env, fake_jamf):
+def test_empty_allowed_admins_refuses_every_login(
+    client, jawa_env, fake_jamf, monkeypatch
+):
+    monkeypatch.delenv("JAWA_ALLOW_UNPINNED_LOGIN")
+    _set_allowed_admins(jawa_env, [])
     resp = _sign_in(client, "anyone")
-    assert "/dashboard" in resp.headers["Location"]
+    assert "/logout" in resp.headers["Location"]
+    assert "Setup+required" in resp.headers["Location"]
+    with client.session_transaction() as sess:
+        assert "username" not in sess
 
 
-def test_setup_warns_when_allowed_admins_is_empty(logged_in_client):
+def test_setup_warns_when_allowed_admins_is_empty(logged_in_client, jawa_env):
+    _set_allowed_admins(jawa_env, [])
     body = logged_in_client.get("/setup").data.decode()
     assert "Allowed admin accounts" in body
-    assert "any Jamf Pro account that can sign in" in body
+    assert "Nobody can sign in" in body
 
 
 def test_setup_saves_allowed_admins_and_keeps_current_user(
@@ -776,6 +784,7 @@ def test_setup_saves_allowed_admins_and_keeps_current_user(
         "/setup",
         data={
             "address": "https://jawa.example.test",
+            "jss-lock": "https://jamf.example.test",
             "allowed_admins": "alice\nBob, carol",
         },
     )
@@ -783,7 +792,7 @@ def test_setup_saves_allowed_admins_and_keeps_current_user(
     saved = json.loads(jawa_env.server_file.read_text())["allowed_admins"]
     assert saved == ["alice", "Bob", "carol", "pytest-admin"]
     body = logged_in_client.get("/setup").data.decode()
-    assert "any Jamf Pro account that can sign in" not in body
+    assert "Nobody can sign in" not in body
 
 
 def _deny_tokens(monkeypatch, jamf_fake_http):

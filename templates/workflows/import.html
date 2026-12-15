@@ -14,6 +14,7 @@
 
     <div class="form-section mt-4">
         <form method="post" enctype="multipart/form-data">
+{{ csrf_field() }}
             <div class="mb-3">
                 <label for="package" class="form-label" style="font-weight: 500;">Template Package</label>
                 <input type="file" name="package" id="package" accept=".json" class="form-control">

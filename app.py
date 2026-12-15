@@ -43,9 +43,9 @@ from flask import (
 )
 from markupsafe import escape
 from waitress import serve
-from typing import Any, Dict, Tuple, Union
+from typing import Any, Dict, Optional, Tuple, Union
 
-from bin import logger
+from bin import csrf, logger, tokens, url_safety
 from bin.context_processors import (
     inject_common_vars,
     register_static_cache_bust,
@@ -87,6 +87,8 @@ app.config.update(
     SESSION_COOKIE_SAMESITE="Lax",
     MAX_CONTENT_LENGTH=16 * 1024 * 1024,
 )
+app.before_request(csrf.check)
+app.jinja_env.globals["csrf_field"] = csrf.field
 
 
 # Session heartbeat: slide the window and apply the admin-configured
@@ -98,9 +100,12 @@ def _session_heartbeat() -> None:
 
     if request.endpoint == "healthz":
         return
-    minutes = _resolve_session_timeout(data_store.get_server_config())
+    config = data_store.get_server_config()
+    minutes = _resolve_session_timeout(config)
     app.permanent_session_lifetime = timedelta(minutes=minutes)
     session.modified = True
+    if _drop_unbacked_session(config):
+        return
     # The session keeps no password, so the Jamf Pro token can only be
     # renewed while it is still valid: do it on every console request.
     if session.get("token") and request.endpoint not in (
@@ -108,6 +113,28 @@ def _session_heartbeat() -> None:
         "home_view.logout",
     ):
         fresh_token()
+
+
+def _drop_unbacked_session(config: Dict[str, Any]) -> bool:
+    """End a session that no longer proves a live, allowed sign-in.
+
+    A username alone is not proof: a cookie signed before the login fix,
+    or one whose account was later removed from allowed_admins, would
+    otherwise keep console access for as long as it is used.
+    """
+    username = session.get("username")
+    if not username or request.endpoint in ("static", "home_view.logout"):
+        return False
+    from views.home_view import _admin_allowed
+
+    if session.get("token") and _admin_allowed(config, str(username)):
+        return False
+    logthis.warning(
+        f"Ending the session for {escape(username)}: no Jamf Pro token, "
+        "or the account is not in allowed_admins."
+    )
+    session.clear()
+    return True
 
 
 @app.errorhandler(SessionEnded)
@@ -158,6 +185,11 @@ def main() -> None:
         cron_handler.migrate_cron_commands()
         register_blueprints()
         app.secret_key = load_secret_key(base_dir)
+        if os.environ.get("JAWA_ALLOW_UNPINNED_LOGIN") == "1":
+            logthis.warning(
+                "JAWA_ALLOW_UNPINNED_LOGIN=1 is set: any server named in the "
+                "login form can approve a sign-in. Development use only."
+            )
         app.permanent_session_lifetime = timedelta(minutes=15)
         serve(
             app,
@@ -323,6 +355,10 @@ def _redir_cron_delete():
 
 @app.route("/webhooks/delete")
 def _redir_webhook_delete():
+    # The redirect target names the automation's type, so it must not
+    # answer anonymous callers probing for automation names.
+    if "username" not in session:
+        return redirect(url_for("home_view.logout"))
     name = safe_path_segment(request.args.get("target_webhook", ""))
     if not name:
         return redirect("/automations", code=301)
@@ -353,6 +389,40 @@ def _read_server_json(path: str) -> Dict[str, Any]:
             )
             return {}
     return data if isinstance(data, dict) else {}
+
+
+def _refuse_server_change(
+    saved: Dict[str, Any], jps_url: str, jps_url2: str
+) -> Optional[Response]:
+    """Require the admin's Jamf Pro password to change the pinned servers.
+
+    The pinned servers are what approve every later sign-in, so whoever
+    can change them can let in any account. The password is checked
+    against the server pinned now, not the one being saved.
+    """
+    current = (saved.get("jps_url") or "", saved.get("alternate_jps") or "")
+    if not current[0] or (jps_url, jps_url2) == current:
+        return None
+    username = str(session.get("username") or "")
+    password = request.form.get("current_password") or ""
+    if not tokens.password_ok(current[0], username, password):
+        logthis.warning(
+            f"{username} tried to change the Jamf Pro servers without a "
+            "valid password; nothing was saved."
+        )
+        return redirect(
+            url_for(
+                "error",
+                error="Password required",
+                error_message="Enter your Jamf Pro password to change the "
+                "Jamf Pro servers.",
+            )
+        )
+    logthis.warning(
+        f"{username} changed the Jamf Pro servers from {current} to "
+        f"{(jps_url, jps_url2)}."
+    )
+    return None
 
 
 @app.route("/setup", methods=["GET", "POST"])
@@ -398,7 +468,7 @@ def setup() -> Union[Response, str]:
             admins = _parse_admin_names(request.form["allowed_admins"])
             # Never let a save lock out the account making it.
             me = str(session.get("username") or "")
-            if admins and me.lower() not in {a.lower() for a in admins}:
+            if me and me.lower() not in {a.lower() for a in admins}:
                 admins.append(me)
             new_json["allowed_admins"] = admins
         if server_url != "":
@@ -408,12 +478,23 @@ def setup() -> Union[Response, str]:
         if "failure_alert_url" in request.form:
             # Empty clears the alert. Only saved when the field was posted,
             # so a save from another form cannot wipe it.
-            new_json["failure_alert_url"] = (
-                request.form.get("failure_alert_url") or ""
-            ).strip()
+            alert = (request.form.get("failure_alert_url") or "").strip()
+            if alert and not url_safety.is_public_https_url(alert):
+                return redirect(
+                    url_for(
+                        "error",
+                        error="Invalid alert URL",
+                        error_message="The failure alert URL must be https "
+                        "to a public host.",
+                    )
+                )
+            new_json["failure_alert_url"] = alert
         # Start from what is already saved, so keys this form does not
         # post (brand, and anything else other code keeps here) survive.
         server_json = _read_server_json(server_json_file)
+        refused = _refuse_server_change(server_json, jps_url, jps_url2)
+        if refused:
+            return refused
         server_json.update(
             {
                 "jawa_address": server_url,
@@ -433,13 +514,13 @@ def setup() -> Union[Response, str]:
             f"[{session.get('url')}] {session.get('username')} - /setup - GET"
         )
         if not os.path.isfile(server_json_file):
-            with open(server_json_file, "w") as outfile:
-                server_json = {
-                    "jawa_address": "",
-                    "jps_url": "",
-                    "alternate_jps": "",
-                }
-                json.dump(server_json, outfile)
+            from bin.data_store import atomic_write_json
+
+            atomic_write_json(
+                server_json_file,
+                {"jawa_address": "", "jps_url": "", "alternate_jps": ""},
+                private=True,
+            )
         with open(server_json_file, "r") as fin:
             server_json = json.load(fin)
         session_timeout = _resolve_session_timeout(server_json)

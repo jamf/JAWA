@@ -141,7 +141,7 @@ def secure_private_files(paths: Optional[List[str]] = None) -> None:
     Installs created these files with the service's umask (usually
     0644), so this runs at start-up to fix them in place.
     """
-    for path in paths or [WEBHOOKS_FILE, CREDENTIALS_FILE]:
+    for path in paths or [WEBHOOKS_FILE, CREDENTIALS_FILE, SERVER_FILE]:
         try:
             if os.path.isfile(path) and os.stat(path).st_mode & 0o077:
                 os.chmod(path, 0o600)

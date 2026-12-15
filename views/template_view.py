@@ -65,6 +65,7 @@ from views._type_handlers.jamf_handler import (
     _build_auth_xml,
     _build_webhook_xml,
     _extract_auth_fields,
+    auth_missing,
     _smart_group_info,
     validate_webhook_name,
 )
@@ -900,15 +901,7 @@ TEMPLATE_AUTH_REQUIRED = (
 )
 
 
-def _template_auth_missing(form: Any) -> bool:
-    """A template webhook must authenticate: its name is public in the
-    template catalog, so without auth anyone can trigger it."""
-    choice = form.get("choice")
-    if choice == "basic":
-        return not (form.get("basic_username") and form.get("basic_password"))
-    if choice == "custom":
-        return not form.get("api_key")
-    return True
+_template_auth_missing = auth_missing
 
 
 @blueprint.route("/templates/<slug>/enable", methods=["GET", "POST"])

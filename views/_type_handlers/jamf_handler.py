@@ -28,6 +28,7 @@
 
 import json
 import re
+import secrets
 import time
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -42,13 +43,14 @@ from bin.data_store import (
     retire_script,
 )
 from bin.tokens import fresh_token
+from bin.version import JAWA_VERSION
 from views._type_handlers.base import (
     AutomationError,
     AutomationHandler,
     validate_webhook_name,
 )
 
-USER_AGENT_STRING = "JAWA%20v4.0.0"
+USER_AGENT_STRING = f"JAWA%20v{JAWA_VERSION}"
 
 XML = "application/xml"
 
@@ -167,6 +169,46 @@ def _smart_group_info(event: str) -> Tuple[str, str, str, str]:
     return notice, instructions, enablement, extra_xml
 
 
+def auth_missing(form: Any) -> bool:
+    """True unless the form picks Basic with both values, or an API key.
+
+    The webhook name is the only other thing a caller needs, so a webhook
+    without credentials runs its script for anyone.
+    """
+    choice = form.get("choice")
+    if choice == "basic":
+        return not (form.get("basic_username") and form.get("basic_password"))
+    if choice == "custom":
+        return not form.get("api_key")
+    return True
+
+
+def auth_required() -> AutomationError:
+    return AutomationError(
+        "Authentication required",
+        "Choose Basic authentication with a username and password, "
+        "or an API key.",
+    )
+
+
+def _keep_stored_password(form: Any, existing: Dict) -> Any:
+    """An edit that leaves the Basic password blank keeps the stored one.
+
+    The edit form never shows the stored password, so a blank field means
+    "unchanged", not "no password".
+    """
+    stored = existing.get("webhook_password")
+    if (
+        form.get("choice") != "basic"
+        or form.get("basic_password")
+        or stored in (None, "", "null")
+    ):
+        return form
+    kept = dict(form.items())
+    kept["basic_password"] = stored
+    return kept
+
+
 def _extract_auth_fields(form: Any) -> Tuple[str, str, str, Any, Any]:
     """Extract auth fields from form. Returns (user, pass, apikey, extra_notice, custom_header)."""
     # `or "null"`, not a get() default: the default only fires when the
@@ -275,6 +317,7 @@ class JamfHandler(AutomationHandler):
         return {
             "url": session_data.get("url"),
             "event_categories": get_webhook_schemas()["categories"],
+            "generated_api_key": secrets.token_urlsafe(24),
         }
 
     def process_create(
@@ -301,6 +344,8 @@ class JamfHandler(AutomationHandler):
                 link="/setup",
                 link_text="Go to Setup",
             )
+        if auth_missing(form):
+            raise auth_required()
 
         # Ensure token is valid
         fresh_token(session_data)
@@ -443,6 +488,9 @@ class JamfHandler(AutomationHandler):
         new_name = form.get("webhook_name") or name
         description = form.get("description", existing.get("description"))
         new_event = form.get("event") or existing.get("event")
+        form = _keep_stored_password(form, existing)
+        if auth_missing(form):
+            raise auth_required()
 
         (
             webhook_user,

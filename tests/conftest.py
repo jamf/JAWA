@@ -169,6 +169,7 @@ def jawa_env(tmp_path, monkeypatch):
                 "jawa_address": "https://jawa.example.test",
                 "jps_url": JAMF_URL,
                 "alternate_jps": "",
+                "allowed_admins": ["pytest-admin"],
             }
         )
     )
@@ -251,7 +252,14 @@ def jawa_env(tmp_path, monkeypatch):
     # app.py keeps its own globals, set via environment_setup().
     jawa_app.environment_setup(str(env.root))
 
-    jawa_app.app.config.update(TESTING=True)
+    # CSRF is exercised in test_csrf.py; other tests post bare forms.
+    jawa_app.app.config.update(TESTING=True, CSRF_ENABLED=False)
+    # Outbound-URL checks must not hit DNS: resolve every host as public.
+    from bin import url_safety
+
+    monkeypatch.setattr(
+        url_safety, "_resolve", lambda host, port: ["93.184.216.34"]
+    )
     jawa_app.app.secret_key = "jawa-test-secret"
     return env
 

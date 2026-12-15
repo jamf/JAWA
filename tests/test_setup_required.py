@@ -67,6 +67,7 @@ def test_setup_strips_trailing_slashes(logged_in_client, jawa_env):
             "jss-lock": "https://jamf.example.com/",
             "alternate": "https://alt.example.com/",
             "session_timeout_minutes": "15",
+            "current_password": "hunter2",
         },
     )
     cfg = json.loads(jawa_env.server_file.read_text())

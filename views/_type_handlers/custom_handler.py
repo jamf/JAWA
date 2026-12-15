@@ -26,6 +26,7 @@
 #
 # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # #
 
+import secrets
 from typing import Any, Dict, List, Optional, Tuple
 
 from bin import logger
@@ -35,7 +36,11 @@ from bin.data_store import (
     save_all_webhooks,
     save_script,
 )
-from views._type_handlers.base import AutomationError, AutomationHandler
+from views._type_handlers.base import (
+    AutomationError,
+    AutomationHandler,
+    validate_webhook_name,
+)
 
 logthis = logger.setup_child_logger("jawa", "custom_handler")
 
@@ -67,6 +72,35 @@ def auth_label(automation: Dict) -> str:
     return " and ".join(parts) if parts else "None"
 
 
+def _auth_values(form: Any, existing: Dict) -> Tuple[str, str, str]:
+    """(username, password, api_key) for a create or edit, "null" when unset.
+
+    A ticked box with a blank secret keeps the stored secret: the edit form
+    never shows stored passwords or keys. Raises when nothing is left,
+    because a webhook without credentials runs for anyone who knows its name.
+    """
+    user = password = api_key = "null"
+    if form.get("basic"):
+        user = _get_form_value(form, "basic_username")
+        password = _get_form_value(form, "new-password")
+        if password in ("", "null"):
+            password = existing.get("webhook_password") or "null"
+    if form.get("custom"):
+        api_key = _get_form_value(form, "api_key")
+        if api_key in ("", "null"):
+            api_key = existing.get("api_key") or "null"
+    has_basic = "null" not in (user, password) and "" not in (user, password)
+    if not has_basic and api_key in ("", "null"):
+        raise AutomationError(
+            "Authentication required",
+            "Tick Basic authentication with a username and password, "
+            "or Custom authentication with an API key.",
+        )
+    if not has_basic:
+        user = password = "null"
+    return user, password, api_key
+
+
 class CustomHandler(AutomationHandler):
     tag = "custom"
     display_name = "Custom"
@@ -78,7 +112,7 @@ class CustomHandler(AutomationHandler):
     copyable_labels = ("Script path", "Webhook URL")
 
     def get_create_context(self, session_data: Dict) -> Dict[str, Any]:
-        return {}
+        return {"generated_api_key": secrets.token_urlsafe(24)}
 
     def process_create(
         self,
@@ -92,8 +126,8 @@ class CustomHandler(AutomationHandler):
 
         if not custom_name:
             raise AutomationError("Error", "Webhook name is required.")
-        if " " in custom_name:
-            raise AutomationError("Error", "Single-string name only.")
+        validate_webhook_name(custom_name)
+        webhook_user, webhook_pass, api_key = _auth_values(form, {})
 
         # Save script
         new_file = files.get("new_file")
@@ -101,19 +135,13 @@ class CustomHandler(AutomationHandler):
             raise AutomationError("Error", "A script file is required.")
         script_path = save_script(new_file, custom_name)
 
-        # Auth fields
-        webhook_user = _get_form_value(form, "basic_username")
-        webhook_pass = _get_form_value(form, "new-password")
-
         if form.get("custom"):
-            api_key = _get_form_value(form, "api_key")
             extra_notice = (
                 "Use the following in your request headers "
                 "for authentication: "
             )
             custom_header = {"x-api-key": f"{api_key}"}
         else:
-            api_key = "null"
             extra_notice = None
             custom_header = None
 
@@ -155,23 +183,14 @@ class CustomHandler(AutomationHandler):
         description = form.get("description")
         output = form.get("output")
 
-        # Auth fields
-        if form.get("basic"):
-            webhook_user = _get_form_value(form, "basic_username")
-            webhook_pass = _get_form_value(form, "new-password")
-        else:
-            webhook_user = "null"
-            webhook_pass = "null"
-
+        webhook_user, webhook_pass, api_key = _auth_values(form, existing)
         if form.get("custom"):
-            api_key = _get_form_value(form, "api_key")
             extra_notice = (
                 "Use the following in your request headers "
                 "for authentication: "
             )
             custom_header = {"x-api-key": f"{api_key}"}
         else:
-            api_key = "null"
             extra_notice = None
             custom_header = None
 

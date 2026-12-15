@@ -5,7 +5,7 @@
     <div class="container">
         <h2>{{ title }}</h2>
         {% if subtitle or subtitle_link_url %}
-        <p>{{ subtitle|safe }}{% if subtitle_link_url %}<a href="{{ subtitle_link_url }}" target="_blank" rel="noopener">{{ subtitle_link_text or subtitle_link_url }}</a>{% endif %}</p>
+        <p>{{ subtitle }}{% if subtitle_link_url %}<a href="{{ subtitle_link_url }}" target="_blank" rel="noopener">{{ subtitle_link_text or subtitle_link_url }}</a>{% endif %}</p>
         {% endif %}
         {% if create_url or secondary_url %}
         <div class="hero-cta">
@@ -207,6 +207,7 @@
         </div>
 
         <form method="POST" action="{{ delete_url }}">
+{{ csrf_field() }}
             <div class="delete-actions">
                 <a href="{{ cancel_url if cancel_url else 'javascript:history.back()' }}" class="btn-delete-cancel">
                     Cancel
@@ -241,17 +242,23 @@
 </div>
 {% endmacro %}
 
-{% macro auth_fields(show_basic=true, show_custom=true, show_output=false, webhook_info=none) %}
+{% macro auth_fields(show_basic=true, show_custom=true, show_output=false, webhook_info=none, default_api_key=none) %}
+{# Boxes start ticked for whatever the stored webhook already uses: an
+   unticked box on save removes that credential. Blank secret fields keep
+   the stored value. #}
+{% set has_basic = webhook_info and webhook_info[0].webhook_username not in (none, '', 'null') %}
+{% set has_custom = (webhook_info and webhook_info[0].api_key not in (none, '', 'null')) or (not webhook_info and default_api_key) %}
 {% if show_basic %}
 <div class="auth-row">
     <label>
         <input type="checkbox" class="form-check-input" name="basic" value="basic"
+               {% if has_basic %}checked{% endif %}
                onchange="toggleAuthField('auth-basic-fields')">
-        <b>&nbsp;Basic Authentication (optional):</b>
+        <b>&nbsp;Basic Authentication:</b>
     </label>
 </div>
 <div class="auth-row">
-    <div id="auth-basic-fields" style="display:none" class="center_box auth-fields">
+    <div id="auth-basic-fields"{% if not has_basic %} style="display:none"{% endif %} class="center_box auth-fields">
         <div class="auth-row">
             <input class="form-control-sm" name="basic_username" title="Username (optional)"
                    autocomplete="off" placeholder="Username (optional)"
@@ -266,15 +273,16 @@
 <div class="auth-row">
     <label>
         <input type="checkbox" class="form-check-input" name="custom" value="custom"
+               {% if has_custom %}checked{% endif %}
                onchange="toggleAuthField('auth-custom-fields')">
-        <b>&nbsp;Custom Authentication (optional):</b>
+        <b>&nbsp;Custom Authentication:</b>
     </label>
 </div>
 <div class="auth-row">
-    <div id="auth-custom-fields" style="display:none" class="auth-fields">
+    <div id="auth-custom-fields"{% if not has_custom %} style="display:none"{% endif %} class="auth-fields">
         <input name="api_key" class="form-control-sm" title="x-api-key (optional)"
-               placeholder="x-api-key value (optional)" autocomplete="off"
-               {% if webhook_info and webhook_info[0].api_key != 'null' %}value="{{ webhook_info[0].api_key }}"{% endif %}>
+               placeholder="x-api-key value" autocomplete="off"
+               {% if webhook_info and webhook_info[0].api_key != 'null' %}value="{{ webhook_info[0].api_key }}"{% elif not webhook_info and default_api_key %}value="{{ default_api_key }}"{% endif %}>
     </div>
 </div>
 {% endif %}

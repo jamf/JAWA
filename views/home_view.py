@@ -47,6 +47,7 @@ from markupsafe import escape
 
 from bin import logger
 from bin.tokens import get_token, invalidate_token
+from views._type_handlers.jamf_handler import USER_AGENT_STRING
 
 logthis = logger.setup_child_logger("jawa", __name__)
 
@@ -207,10 +208,15 @@ def _parse_admin_names(value) -> list:
 
 
 def _admin_allowed(server_json: dict, username: str) -> bool:
-    """True when no allow-list is set or the account is on it."""
+    """True only when the account is on the allow-list.
+
+    An empty list admits nobody: every console account can run code on
+    the host, so Jamf Pro sign-in alone is not enough. The development
+    override that allows an unpinned login also allows an empty list.
+    """
     allowed = _parse_admin_names(server_json.get("allowed_admins"))
     if not allowed:
-        return True
+        return os.environ.get(ALLOW_UNPINNED_ENV) == "1"
     return username.strip().lower() in {name.lower() for name in allowed}
 
 
@@ -239,7 +245,7 @@ def _verify_jamf_access() -> Union[Response, None]:
             headers={
                 "Accept": "application/json",
                 "Authorization": f"Bearer {session.get('token')}",
-                "User-Agent": "JAWA%20v4.0.0",
+                "User-Agent": USER_AGENT_STRING,
             },
             verify=verify_ssl,
             timeout=30,
@@ -300,6 +306,17 @@ def login() -> Response:
             return _login_error(
                 "Setup required",
                 "Finish install: set the Jamf Pro URL with the installer",
+                count=False,
+            )
+        if (
+            not _parse_admin_names(server_json.get("allowed_admins"))
+            and os.environ.get(ALLOW_UNPINNED_ENV) != "1"
+        ):
+            logthis.warning("Refusing a login: allowed_admins is empty.")
+            return _login_error(
+                "Setup required",
+                "No admin accounts are allowed yet. On the server, run: "
+                "sudo jawactl admins add <Jamf Pro username>",
                 count=False,
             )
         if os.path.isfile(server_file):
@@ -408,8 +425,9 @@ def logout() -> Union[Response, str]:
 def _load_server_config() -> dict:
     """Load server.json, creating it if it doesn't exist."""
     if not os.path.isfile(server_file):
-        with open(server_file, "w") as fout:
-            json.dump({}, fout)
+        from bin.data_store import atomic_write_json
+
+        atomic_write_json(server_file, {}, private=True)
     with open(server_file, "r") as fin:
         return json.load(fin)
 
@@ -449,11 +467,10 @@ def load_home(
     if not jps_url:
         return _render_home(error_title, error_message, app_name=brand)
 
-    alt_jps = server_json.get("alternate_jps")
-    if alt_jps is None:
-        return _render_home(error_title, error_message, app_name=brand)
-
-    if alt_jps != "":
+    # The installer pins jps_url without writing alternate_jps, so a missing
+    # key means "no alternate", not "unpinned".
+    alt_jps = server_json.get("alternate_jps") or ""
+    if alt_jps:
         return _render_home(
             error_title,
             error_message,

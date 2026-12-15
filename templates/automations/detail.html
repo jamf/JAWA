@@ -94,6 +94,7 @@
         {% if auto_type == 'tap' and automation.cooldown_minutes %}
         <form method="POST" action="/automations/tap/{{ automation.name }}/reset-cooldowns"
               class="text-center mt-3">
+{{ csrf_field() }}
             <button type="submit" class="btn btn-outline-secondary btn-sm"
                     title="Let every device run this service again now">
                 Reset cooldowns
@@ -164,6 +165,7 @@
         <h5 class="mt-4">Send a sample event</h5>
         <form method="POST" action="/automations/{{ auto_type }}/{{ automation.name }}/test"
               data-confirm-run="{{ automation.name }}">
+{{ csrf_field() }}
             {% if auto_type == 'custom' %}
             <label for="sample-payload" class="script-note">Sample JSON body (optional)</label>
             <textarea id="sample-payload" name="payload" rows="3" class="form-control" placeholder='{"test": true}'></textarea>

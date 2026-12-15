@@ -123,6 +123,7 @@ def test_setup_post_redirects_to_success(logged_in_client, jawa_env):
         "/setup",
         data={
             "address": "https://jawa.example.test",
+            "jss-lock": "https://jamf.example.test",
             "session_timeout_minutes": "15",
         },
     )

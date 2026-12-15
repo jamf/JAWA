@@ -32,6 +32,7 @@
 <div class="login-form-container overflow-auto mx-auto">
 
     <form action="/login" class="table-view" method="post">
+{{ csrf_field() }}
         <div class="d-flex justify-content-center">
             <div style="max-width: 90%">
                 <img src="{{ url_for('static', filename='img/jawa_icon.png') }}" class="img-fluid login-icon" alt="JAWA"></div>
@@ -40,10 +41,8 @@
         {% if error_message %}
         <br>
         <div class="alert alert-warning text-center">Authentication Failed <br>
-            {% autoescape false %}
             <div class="text-wrap" style="word-break: break-word;">{{ error_title }}
-                - {{ error_message.replace('(',' ').replace(')', '').replace('https', '<br/>https') }}</div>
-            {% endautoescape %}
+                - {{ error_message.replace('(',' ').replace(')', '') }}</div>
         </div>
 
         {% endif %}

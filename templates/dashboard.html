@@ -36,7 +36,7 @@
 {% block content %}
 {{ hero_section(
     title="JAWA Dashboard",
-    subtitle=(total_webhooks or '0')|string ~ " webhooks &middot; " ~ (total_cron or '0')|string ~ " timed automations &middot; ",
+    subtitle=(total_webhooks or '0')|string ~ " webhooks · " ~ (total_cron or '0')|string ~ " timed automations · ",
     subtitle_link_url=session.get('url', ''),
     create_url="/automations/new",
     create_label="Create automation",

@@ -1,0 +1,166 @@
+#!/usr/bin/python3
+"""jawactl: maintenance commands for a JAWA install, run as root.
+
+Installed root-owned outside the app tree and run with sudo, so nothing
+the jawa service account can modify is ever executed by root. It uses the
+standard library only and never imports JAWA code for the same reason.
+
+    sudo jawactl admins list
+    sudo jawactl admins add NAME [NAME ...]
+    sudo jawactl admins remove NAME [NAME ...]
+    sudo jawactl admins suggest
+"""
+
+import argparse
+import json
+import os
+import secrets
+import sys
+
+DEFAULT_DIR = "/usr/local/jawa"
+
+
+def _open_data_dir(data_dir):
+    """Open data/ itself without following a link.
+
+    The jawa account owns the install folder, so it could replace data/
+    with a link to anywhere. Every later read and write goes through this
+    descriptor, which pins the real folder.
+    """
+    try:
+        return os.open(data_dir, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    except OSError as err:
+        sys.exit(f"jawactl: refusing to use {data_dir}: {err.strerror}")
+
+
+def _read_json(dir_fd, name, default):
+    """Read a file in data/ without following a planted symlink."""
+    try:
+        fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW, dir_fd=dir_fd)
+    except FileNotFoundError:
+        return default
+    except OSError as err:
+        sys.exit(f"jawactl: refusing to read data/{name}: {err.strerror}")
+    with os.fdopen(fd, encoding="utf-8") as handle:
+        try:
+            return json.load(handle)
+        except ValueError:
+            sys.exit(
+                f"jawactl: data/{name} is not valid JSON; fix it by hand."
+            )
+
+
+def _write_server_json(dir_fd, config):
+    """Atomic write that keeps the file private and owned as before."""
+    try:
+        st = os.stat("server.json", dir_fd=dir_fd, follow_symlinks=False)
+    except FileNotFoundError:
+        st = os.fstat(dir_fd)
+    tmp = f".server.json.{secrets.token_hex(8)}"
+    fd = os.open(
+        tmp,
+        os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
+        0o600,
+        dir_fd=dir_fd,
+    )
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            os.fchmod(handle.fileno(), 0o600)
+            if os.geteuid() == 0:
+                os.fchown(handle.fileno(), st.st_uid, st.st_gid)
+            json.dump(config, handle, indent=4)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(tmp, "server.json", src_dir_fd=dir_fd, dst_dir_fd=dir_fd)
+    except BaseException:
+        os.unlink(tmp, dir_fd=dir_fd)
+        raise
+
+
+def _offerable(name):
+    """Safe to show root and to save: printable, and not a list itself."""
+    return bool(name) and name.isprintable() and "," not in name
+
+
+def _split_names(values):
+    """Accept "a,b", "a, b" and separate arguments; drop blanks and repeats."""
+    names = {}
+    for value in values:
+        for name in value.split(","):
+            name = name.strip()
+            if _offerable(name):
+                names.setdefault(name.lower(), name)
+    return list(names.values())
+
+
+def _admins(config):
+    value = config.get("allowed_admins") or []
+    if isinstance(value, str):
+        value = value.replace(",", "\n").splitlines()
+    return [str(name).strip() for name in value if str(name).strip()]
+
+
+def _suggest(dir_fd):
+    """Names recorded on saved automations.
+
+    Not proof of a Jamf Pro sign-in: before 4.0.1 any typed username could
+    save one, so the operator must check each name.
+    """
+    names = {}
+    for store in ("webhooks.json", "cron.json"):
+        entries = _read_json(dir_fd, store, [])
+        for entry in entries if isinstance(entries, list) else []:
+            name = str((entry or {}).get("jawa_admin") or "").strip()
+            if _offerable(name):
+                names.setdefault(name.lower(), name)
+    return list(names.values())
+
+
+def admins(args):
+    dir_fd = _open_data_dir(os.path.join(args.dir, "data"))
+    if args.action == "suggest":
+        print("\n".join(_suggest(dir_fd)))
+        return 0
+    config = _read_json(dir_fd, "server.json", {})
+    if not isinstance(config, dict):
+        sys.exit("jawactl: data/server.json does not hold a JSON object.")
+    current = _admins(config)
+    if args.action == "list":
+        print("\n".join(current) if current else "(none: nobody can sign in)")
+        return 0
+    lowered = {n.lower() for n in current}
+    if args.action == "add":
+        updated = current + [n for n in args.names if n.lower() not in lowered]
+    else:
+        drop = {n.lower() for n in args.names}
+        updated = [n for n in current if n.lower() not in drop]
+        if not updated:
+            sys.exit("jawactl: refusing to remove the last allowed admin.")
+    config["allowed_admins"] = updated
+    _write_server_json(dir_fd, config)
+    print("\n".join(updated))
+    return 0
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(
+        prog="jawactl", description=__doc__.splitlines()[0]
+    )
+    parser.add_argument(
+        "--dir",
+        default=os.environ.get("JAWA_DIR", DEFAULT_DIR),
+        help=f"JAWA install folder (default {DEFAULT_DIR})",
+    )
+    sub = parser.add_subparsers(dest="command", required=True)
+    adm = sub.add_parser("admins", help="who may sign in to the console")
+    adm.add_argument("action", choices=["list", "add", "remove", "suggest"])
+    adm.add_argument("names", nargs="*")
+    args = parser.parse_args(argv)
+    args.names = _split_names(args.names)
+    if args.action in ("add", "remove") and not args.names:
+        parser.error(f"admins {args.action} needs at least one name")
+    return admins(args)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

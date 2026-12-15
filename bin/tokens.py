@@ -66,6 +66,37 @@ def session_ended_response() -> Response:
     )
 
 
+def password_ok(base_url: str, username: str, password: str) -> bool:
+    """True when this Jamf Pro server issues a token for these credentials.
+
+    Does not touch the session; the token is invalidated straight away.
+    """
+    if not (base_url and username and password):
+        return False
+    basic = base64.b64encode(f"{username}:{password}".encode()).decode()
+    try:
+        resp = requests.post(
+            f"{base_url}/api/v1/auth/token",
+            headers={"Authorization": f"Basic {basic}"},
+            timeout=30,
+        )
+        resp.raise_for_status()
+        token = resp.json().get("token")
+    except (requests.exceptions.RequestException, ValueError):
+        return False
+    if not token:
+        return False
+    try:
+        requests.post(
+            f"{base_url}/api/v1/auth/invalidate-token",
+            headers={"Authorization": f"Bearer {token}"},
+            timeout=30,
+        )
+    except requests.exceptions.RequestException:
+        pass
+    return True
+
+
 def get_token(username: str, password: str) -> Optional[Response]:
     """Sign in to Jamf Pro with the login form's credentials.
 

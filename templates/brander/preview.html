@@ -23,6 +23,7 @@
     {% endif %}
 
     <form method="POST" action="/brander/preview" class="mb-4">
+{{ csrf_field() }}
         <div class="brander-preview-form">
             <div class="rb-field">
                 <label for="template" class="rb-label">Template</label>

@@ -13,6 +13,8 @@ def _custom_create_data():
     return {
         "custom_name": "prg-test-hook",
         "description": "prg test",
+        "custom": "custom",
+        "api_key": "prg-key",
         "new_file": (
             io.BytesIO(b"#!/usr/bin/env python3\nprint('hi')\n"),
             "hook.py",
@@ -58,6 +60,7 @@ def test_edit_redirects_to_success(logged_in_client, jawa_env):
         data={
             "custom_name": "prg-test-hook",
             "description": "edited",
+            "custom": "custom",
         },
         content_type="multipart/form-data",
     )
@@ -98,7 +101,8 @@ def test_smart_group_notice_survives_flash(
             "webhook_name": "sg-membership-hook",
             "event": "SmartGroupComputerMembershipChange",
             "description": "smart group prg test",
-            "choice": "none",
+            "choice": "custom",
+            "api_key": "jamf-key",
             "new_file": (
                 io.BytesIO(b"#!/usr/bin/env python3\nprint('hi')\n"),
                 "hook.py",
@@ -581,7 +585,7 @@ def test_renaming_an_automation_moves_its_runs(logged_in_client, jawa_env):
     data_store.record_run("prg-test-hook", "2026-01-01T00:00:00", 1, 0, "ok")
     logged_in_client.post(
         "/automations/custom/prg-test-hook/edit",
-        data={"custom_name": "renamed-hook"},
+        data={"custom_name": "renamed-hook", "custom": "custom"},
         content_type="multipart/form-data",
     )
     assert len(data_store.get_runs("renamed-hook")) == 1
@@ -606,7 +610,8 @@ def _jamf_create_form(name="refresh-hook"):
         "webhook_name": name,
         "event": "ComputerAdded",
         "description": "refresh test",
-        "choice": "none",
+        "choice": "custom",
+        "api_key": "jamf-key",
         "new_file": (
             io.BytesIO(b"#!/usr/bin/env python3\nprint('hi')\n"),
             "hook.py",

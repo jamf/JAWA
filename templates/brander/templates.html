@@ -27,6 +27,7 @@
 
 {% macro upload_form() %}
 <form method="POST" action="/brander/templates" enctype="multipart/form-data" class="brander-upload-form">
+{{ csrf_field() }}
     <label for="package" class="rb-label">Upload a template (.brander.json)</label>
     <div class="brander-upload">
         <input type="file" class="rb-input" id="package" name="package" accept=".json,application/json" required>
@@ -89,6 +90,7 @@
                     {{ rb.badge("Active", "ok", icons_url=icons_url) }}
                     {% else %}
                     <form method="POST" action="/brander/templates/{{ t.slug }}/activate" class="d-inline">
+{{ csrf_field() }}
                         <input type="hidden" name="version" value="{{ v.version }}">
                         <button type="submit" class="rb-btn rb-btn--outline rb-btn--sm">Activate version {{ v.version }}</button>
                     </form>

@@ -45,6 +45,7 @@ from markupsafe import escape
 from werkzeug.utils import secure_filename
 
 from bin import logger
+from bin.data_store import atomic_write_json
 from bin.view_modifiers import response
 
 logthis = logger.setup_child_logger("jawa", __name__)
@@ -292,8 +293,7 @@ def rebrand() -> Union[Response, Dict[str, Any]]:
             )
         )
     if not os.path.isfile(server_file):
-        with open(server_file, "w") as fout:
-            json.dump({}, fout)
+        atomic_write_json(server_file, {}, private=True)
     with open(server_file) as fin:
         server_json = json.load(fin)
     brand = server_json.get("brand")
@@ -304,8 +304,7 @@ def rebrand() -> Union[Response, Dict[str, Any]]:
             server_json["brand"] = new_name
             brand = new_name
 
-            with open(server_file, "w") as fout:
-                json.dump(server_json, fout, indent=4)
+            atomic_write_json(server_file, server_json, private=True)
         if upload_files_list:
             target_file = upload_files_list[0]
             if target_file:

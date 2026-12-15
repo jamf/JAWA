@@ -467,11 +467,10 @@ def load_home(
     if not jps_url:
         return _render_home(error_title, error_message, app_name=brand)
 
-    alt_jps = server_json.get("alternate_jps")
-    if alt_jps is None:
-        return _render_home(error_title, error_message, app_name=brand)
-
-    if alt_jps != "":
+    # The installer pins jps_url without writing alternate_jps, so a missing
+    # key means "no alternate", not "unpinned".
+    alt_jps = server_json.get("alternate_jps") or ""
+    if alt_jps:
         return _render_home(
             error_title,
             error_message,

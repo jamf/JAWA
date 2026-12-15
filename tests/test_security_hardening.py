@@ -308,3 +308,14 @@ def test_installer_banner_matches_version():
     with open(path, encoding="utf-8") as handle:
         banners = re.findall(r"^\s+v(\d+\.\d+\.\d+)\s*$", handle.read(), re.M)
     assert banners == [JAWA_VERSION]
+
+
+def test_pinned_server_without_alternate_hides_url_field(client, jawa_env):
+    jawa_env.server_file.write_text(
+        json.dumps(
+            {"jps_url": "https://jamf.example.test", "allowed_admins": ["a"]}
+        )
+    )
+    page = client.get("/").data.decode()
+    assert 'name="url"' not in page
+    assert 'name="username"' in page

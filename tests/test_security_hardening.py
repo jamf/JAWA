@@ -1,6 +1,7 @@
 """CSRF, pinned-server changes, and outbound alert URL checks."""
 
 import json
+import os
 
 import pytest
 import requests
@@ -294,3 +295,16 @@ def test_create_rejects_unsafe_names(
         content_type="multipart/form-data",
     )
     assert b"letters, numbers" in resp.data
+
+
+def test_installer_banner_matches_version():
+    import re
+
+    from bin.version import JAWA_VERSION
+
+    path = os.path.join(
+        os.path.dirname(os.path.dirname(__file__)), "bin", "installer.sh"
+    )
+    with open(path, encoding="utf-8") as handle:
+        banners = re.findall(r"^\s+v(\d+\.\d+\.\d+)\s*$", handle.read(), re.M)
+    assert banners == [JAWA_VERSION]

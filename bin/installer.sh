@@ -667,6 +667,21 @@ install() {
   echo -ne '[####                   ](20%) Checking for previously installed JAWA project... ' >>/var/log/jawaInstall.log 2>&1
   # check for install dir's existence
   if [ -d "$installDir/jawa" ]; then
+    # Fetch the new release before the old one is backed up and removed, so
+    # a failed clone (network, GitHub, a wrong branch) leaves the running
+    # install exactly as it was.
+    /bin/rm -rf "$installDir/jawa.new"
+    git clone --branch "$branch" "$repoUrl" "$installDir/jawa.new" >>/var/log/jawaInstall.log 2>&1 & spinner $! ""
+    preCloneStatus=$?
+    if [ "$preCloneStatus" -ne 0 ] || [ ! -d "$installDir/jawa.new/.git" ]; then
+      /bin/rm -rf "$installDir/jawa.new"
+      /usr/bin/clear
+      /bin/echo "Unable to clone the JAWA project (branch '$branch') from $repoUrl."
+      /bin/echo "Nothing was changed: the current JAWA is still installed and running."
+      /bin/echo "Check your network connection and that the branch exists, then see /var/log/jawaInstall.log for details."
+      /bin/echo "Unable to clone (branch '$branch') from $repoUrl before upgrading; existing install left untouched." >>/var/log/jawaInstall.log 2>&1
+      exit 2
+    fi
     #    echo -ne '[#####                  ](25%) Backing up previously installed JAWA project \r'
     /usr/bin/clear
     echo -ne '[#####                  ](25%) Backing up previously installed JAWA project... ' >>/var/log/jawaInstall.log 2>&1
@@ -727,8 +742,14 @@ install() {
   /bin/echo -ne '[############            ](60%) Cloning the JAWA project from GitHub... '
   /bin/echo '[############            ](60%) Cloning the JAWA project from GitHub... ' >>/var/log/jawaInstall.log 2>&1
 
-  git clone --branch "$branch" "$repoUrl" jawa >>/var/log/jawaInstall.log 2>&1 & spinner $! ""
-  cloneStatus=$?
+  if [ -d "$installDir/jawa.new/.git" ]; then
+    # An upgrade already cloned it, before the old install was removed.
+    /bin/mv "$installDir/jawa.new" "$installDir/jawa" >>/var/log/jawaInstall.log 2>&1
+    cloneStatus=$?
+  else
+    git clone --branch "$branch" "$repoUrl" jawa >>/var/log/jawaInstall.log 2>&1 & spinner $! ""
+    cloneStatus=$?
+  fi
   # spinner propagates the background job's exit code; also confirm the clone actually landed
   if [ "$cloneStatus" -ne 0 ] || [ ! -d "$installDir/jawa/.git" ]; then
     /usr/bin/clear

@@ -152,6 +152,8 @@ def test_workflows_rest_normal_value_redirects(client):
 
 def test_webhook_delete_redirect_needs_a_session(client, jawa_env):
     jawa_env.add_webhook({"name": "myhook", "tag": "jamfpro"})
-    resp = client.get("/webhooks/delete", query_string={"target_webhook": "myhook"})
+    resp = client.get(
+        "/webhooks/delete", query_string={"target_webhook": "myhook"}
+    )
     assert "jamfpro" not in resp.headers["Location"]
     assert "/logout" in resp.headers["Location"]

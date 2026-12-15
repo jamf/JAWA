@@ -83,5 +83,6 @@ def is_public_https_url(url: str) -> bool:
     if not addresses:
         return False
     return all(
-        ipaddress.ip_address(addr.split("%")[0]).is_global for addr in addresses
+        ipaddress.ip_address(addr.split("%")[0]).is_global
+        for addr in addresses
     )

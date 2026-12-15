@@ -611,7 +611,7 @@ def _jamf_create_form(name="refresh-hook"):
         "event": "ComputerAdded",
         "description": "refresh test",
         "choice": "custom",
-            "api_key": "jamf-key",
+        "api_key": "jamf-key",
         "new_file": (
             io.BytesIO(b"#!/usr/bin/env python3\nprint('hi')\n"),
             "hook.py",

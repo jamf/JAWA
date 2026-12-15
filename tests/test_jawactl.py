@@ -74,3 +74,52 @@ def test_does_not_follow_a_planted_symlink(install, tmp_path_factory):
     result = _run(install, "list")
     assert result.returncode != 0
     assert target.read_text() == "{}"
+
+
+@pytest.mark.parametrize(
+    "args, expected",
+    [
+        (["other,third"], ["alice", "other", "third"]),
+        (["admin1,", "other"], ["alice", "admin1", "other"]),
+        (["Bob", "bob, BOB"], ["alice", "Bob"]),
+    ],
+)
+def test_add_splits_commas_and_drops_blanks_and_repeats(
+    install, args, expected
+):
+    assert _run(install, "add", *args).returncode == 0
+    assert _saved(install)["allowed_admins"] == expected
+
+
+@pytest.mark.parametrize("args", [[""], [" , "], ["\x1b[8mzed"]])
+def test_add_refuses_blank_or_unprintable_names(install, args):
+    assert _run(install, "add", *args).returncode != 0
+    assert _saved(install)["allowed_admins"] == ["alice"]
+
+
+def test_remove_splits_commas(install):
+    _run(install, "add", "bob", "carol")
+    assert _run(install, "remove", "bob,carol").returncode == 0
+    assert _saved(install)["allowed_admins"] == ["alice"]
+
+
+def test_suggest_skips_comma_and_escape_code_names(install):
+    (install / "data" / "webhooks.json").write_text(
+        json.dumps(
+            [
+                {"jawa_admin": "a,mallory"},
+                {"jawa_admin": "\x1b[8mhidden"},
+                {"jawa_admin": "jamf_admin"},
+            ]
+        )
+    )
+    assert _run(install, "suggest").stdout.split() == ["jamf_admin"]
+
+
+def test_does_not_follow_a_linked_data_folder(install, tmp_path_factory):
+    outside = tmp_path_factory.mktemp("outside")
+    (install / "data").rename(install / "real-data")
+    (install / "data").symlink_to(outside)
+    result = _run(install, "add", "zed")
+    assert result.returncode != 0
+    assert list(outside.iterdir()) == []

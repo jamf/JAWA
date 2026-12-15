@@ -257,7 +257,9 @@ def jawa_env(tmp_path, monkeypatch):
     # Outbound-URL checks must not hit DNS: resolve every host as public.
     from bin import url_safety
 
-    monkeypatch.setattr(url_safety, "_resolve", lambda host, port: ["93.184.216.34"])
+    monkeypatch.setattr(
+        url_safety, "_resolve", lambda host, port: ["93.184.216.34"]
+    )
     jawa_app.app.secret_key = "jawa-test-secret"
     return env
 

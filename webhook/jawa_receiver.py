@@ -150,9 +150,15 @@ def validate_webhook(
                 # the documented open-webhook behavior, never a silent
                 # 401. Canonical shape is written by data_store; see
                 # template_view + custom_handler.
-                not _same(each_webhook.get("webhook_username", "null"), webhook_user)
-                or not _same(each_webhook.get("webhook_password", "null"), webhook_pass)
-                or not _same(each_webhook.get("api_key", "null"), webhook_apikey)
+                not _same(
+                    each_webhook.get("webhook_username", "null"), webhook_user
+                )
+                or not _same(
+                    each_webhook.get("webhook_password", "null"), webhook_pass
+                )
+                or not _same(
+                    each_webhook.get("api_key", "null"), webhook_apikey
+                )
             ):
                 truth_test = False
             # Stop at the first name match. Without this, two entries
